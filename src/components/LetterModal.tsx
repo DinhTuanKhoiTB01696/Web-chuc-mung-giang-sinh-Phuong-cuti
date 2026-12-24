@@ -1,275 +1,331 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { X, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import type { MemoryLetter } from '../data/content';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronLeft, Heart, Lock, X } from 'lucide-react';
+import type { MemoryChapter } from '../data/content';
 
 interface Props {
-  letters: MemoryLetter[];
-  index: number;
-  preferredImage?: string;
-  onSelectIndex: (idx: number) => void;
+  chapters: MemoryChapter[];
+  chapterIndex: number;
+  unlockedMax: number;
+  completedIds: Set<number>;
+  onSelectChapter: (idx: number) => void;
+  onLockedTap: () => void;
+  onChapterComplete: (chapterId: number, nextIndex: number | null) => void;
+  onOpenFinale: () => void;
   onClose: () => void;
 }
 
-/** Fine-art Polaroid slot with unified Pink-Champagne film color grade & blush vignette. */
-function StationeryPolaroid({
-  src,
-  secondarySrc,
-  caption,
-  isBlank,
-  preferredImage,
-}: {
-  src: string;
-  secondarySrc?: string;
-  caption: string;
-  isBlank: boolean;
-  preferredImage?: string;
-}) {
-  const photos = [src, secondarySrc].filter((s): s is string => Boolean(s));
-  const initialIdx = preferredImage && photos.indexOf(preferredImage) >= 0 ? photos.indexOf(preferredImage) : 0;
-  const [photoIdx, setPhotoIdx] = useState(initialIdx);
-  const [errored, setErrored] = useState(false);
+const flipVariants = {
+  enter: (dir: number) => ({
+    rotateY: dir >= 0 ? 18 : -18,
+    x: dir >= 0 ? 36 : -36,
+    opacity: 0,
+    scale: 0.96,
+  }),
+  center: {
+    rotateY: 0,
+    x: 0,
+    opacity: 1,
+    scale: 1,
+    transition: { type: 'spring', stiffness: 250, damping: 24 },
+  },
+  exit: (dir: number) => ({
+    rotateY: dir >= 0 ? -18 : 18,
+    x: dir >= 0 ? -36 : 36,
+    opacity: 0,
+    scale: 0.96,
+    transition: { duration: 0.22, ease: 'easeIn' },
+  }),
+};
+
+/**
+ * V4 IG Post + 3D Book-Flip Split-Card Modal:
+ * - Desktop: Left = Polaroid/IG photo + floating cat sticker, Right = bite-sized message card + step button
+ * - Mobile: Top = clean-crop photo + cat sticker, Bottom = short card + step button
+ * - Strictly enforces sequential unlock across chapters 1 -> 6
+ */
+export default function LetterModal({
+  chapters,
+  chapterIndex,
+  unlockedMax,
+  completedIds,
+  onSelectChapter,
+  onLockedTap,
+  onChapterComplete,
+  onOpenFinale,
+  onClose,
+}: Props) {
+  const chapter = chapters[chapterIndex];
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const [photoToggle, setPhotoToggle] = useState(0);
+  const [liked, setLiked] = useState(false);
 
   useEffect(() => {
-    const nextIdx = preferredImage && photos.indexOf(preferredImage) >= 0 ? photos.indexOf(preferredImage) : 0;
-    setPhotoIdx(nextIdx);
-    setErrored(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, secondarySrc, preferredImage]);
+    setSlideIdx(0);
+    setDirection(1);
+    setPhotoToggle(0);
+    setLiked(false);
+  }, [chapter.id]);
 
-  if (isBlank) {
-    return (
-      <div className="mx-auto mb-7 w-[82%] max-w-[270px] -rotate-1 rounded-[4px] border border-[#e3c8c0] bg-[#fffaf8] p-3 pb-10 shadow-[0_14px_34px_-12px_rgba(43,30,33,0.22)]">
-        <div className="flex aspect-[4/5] flex-col items-center justify-center rounded-[2px] border border-dashed border-[#c995a4]/60 bg-gradient-to-br from-[#f8e6ec] via-[#f4dde5] to-[#f6e8df] px-5 text-center">
-          <div className="mb-3 grid h-9 w-9 place-items-center rounded-full border border-[#c995a4]/50 text-[#8b5565]">
-            <Plus className="h-4 w-4" strokeWidth={1.5} />
-          </div>
-          <p className="font-display text-[15px] italic leading-relaxed text-[#4c2e37]">
-            Dành cho buổi đi chơi tiếp theo — nếu bà chịu đi cùng tui
-          </p>
-        </div>
-        <p className="mt-3 text-center font-script text-lg text-[#7c535f]">Hẹn lần tới</p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    setPhotoToggle(0);
+  }, [slideIdx]);
 
-  const currentSrc = photos[photoIdx];
-  if (!currentSrc || errored) {
-    return (
-      <div className="mx-auto mb-7 w-[82%] max-w-[270px] rounded-[4px] border border-[#e3c8c0] bg-[#fffaf8] p-3 pb-9 shadow-[0_14px_34px_-12px_rgba(43,30,33,0.2)]">
-        <div className="flex aspect-[4/5] items-center justify-center rounded-[2px] bg-gradient-to-br from-[#f5dee6] to-[#edd2dc] px-4 text-center">
-          <p className="font-display text-sm italic text-[#6d4552]">{caption}</p>
-        </div>
-      </div>
-    );
-  }
+  const slides = chapter.slides;
+  const slide = slides[Math.min(slideIdx, slides.length - 1)];
+  const isLastSlide = slideIdx >= slides.length - 1;
+  const isLastChapter = chapterIndex >= chapters.length - 1;
+  const photoOptions = [slide.image, slide.secondaryImage].filter((s): s is string => Boolean(s));
+  const activePhoto = photoOptions[photoToggle] || slide.image;
 
-  return (
-    <div className="mx-auto mb-7 flex flex-col items-center">
-      <figure className="relative w-[84%] max-w-[280px] rotate-[-1.2deg] rounded-[4px] border border-[#e3c8c0] bg-[#fffaf8] p-2.5 pb-10 shadow-[0_16px_38px_-12px_rgba(43,30,33,0.28)]">
-        <div className="relative overflow-hidden rounded-[2px] bg-[#f3e4e0]">
-          <img
-            src={currentSrc}
-            alt={caption}
-            loading="eager"
-            onError={() => setErrored(true)}
-            className="pink-film-grade aspect-[4/5] w-full object-cover"
-          />
-          {/* Soft warm-blush vignette overlay matching the tree Polaroids */}
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(circle at center, rgba(255, 196, 214, 0.08) 45%, rgba(43, 18, 30, 0.16) 100%)',
-            }}
-          />
-        </div>
-        <figcaption className="absolute bottom-2.5 left-0 right-0 text-center font-script text-lg text-[#6e4752]">
-          {caption}
-        </figcaption>
-      </figure>
+  const handleNext = () => {
+    setDirection(1);
+    if (!isLastSlide) {
+      setSlideIdx((s) => s + 1);
+      return;
+    }
+    // Finishing the final slide unlocks the next chapter & flips directly into it (or Finale after #6)
+    onChapterComplete(chapter.id, !isLastChapter ? chapterIndex + 1 : null);
+    if (isLastChapter) {
+      onOpenFinale();
+    }
+  };
 
-      {photos.length > 1 && (
-        <div className="mt-3 flex items-center gap-2">
-          {photos.map((_, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => {
-                setPhotoIdx(idx);
-                setErrored(false);
-              }}
-              className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
-                idx === photoIdx
-                  ? 'bg-[#2b1e21] text-[#faf3f0]'
-                  : 'border border-[#2b1e21]/20 bg-white/60 text-[#2b1e21]/70 hover:bg-white'
-              }`}
-            >
-              Ảnh {idx + 1}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const container = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.12, delayChildren: 0.15 } },
-};
-const itemAnim = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.2, 0.7, 0.2, 1] } },
-};
-
-/** Fine-art cream-blush stationery letter modal with espresso editorial typography and pastel pink highlighter. */
-export default function LetterModal({ letters, index, preferredImage, onSelectIndex, onClose }: Props) {
-  const letter = letters[index];
-  const total = letters.length;
-  const prevIdx = (index - 1 + total) % total;
-  const nextIdx = (index + 1) % total;
+  const handlePrevSlide = () => {
+    if (slideIdx <= 0) return;
+    setDirection(-1);
+    setSlideIdx((s) => s - 1);
+  };
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: 0.35 } }}
+      exit={{ opacity: 0, transition: { duration: 0.3 } }}
     >
-      <motion.button
+      <button
         type="button"
-        aria-label="Đóng thư"
+        aria-label="Đóng mảnh ký ức"
         onClick={onClose}
-        className="absolute inset-0 bg-[#040308]/72 backdrop-blur-[5px]"
+        className="absolute inset-0 bg-[#040308]/78 backdrop-blur-[6px]"
       />
 
       <motion.article
-        key={letter.id}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={`letter-title-${letter.id}`}
-        initial={{ y: 48, opacity: 0, scale: 0.97 }}
+        aria-labelledby={`chapter-title-${chapter.id}`}
+        initial={{ y: 36, opacity: 0, scale: 0.96 }}
         animate={{ y: 0, opacity: 1, scale: 1 }}
-        exit={{ y: 36, opacity: 0, scale: 0.98 }}
-        transition={{ type: 'spring', damping: 28, stiffness: 240 }}
-        className="stationery-paper relative flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px]"
+        exit={{ y: 24, opacity: 0, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 26, stiffness: 230 }}
+        className="stationery-paper relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px]"
       >
-        {/* Top chapter tabs & close button */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#2b1e21]/10 px-5 py-3.5 sm:px-8">
+        {/* Top Sequential Chapter Strip (1 -> 6) */}
+        <div className="flex items-center justify-between gap-2 border-b border-[#2b1e21]/10 bg-[#f6eae5]/90 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-1.5 overflow-x-auto">
-            {letters.map((l, i) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => onSelectIndex(i)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium tracking-wider transition ${
-                  i === index
-                    ? 'bg-[#2b1e21] text-[#faf3f0]'
-                    : 'text-[#2b1e21]/55 hover:bg-[#2b1e21]/8 hover:text-[#2b1e21]'
-                }`}
-              >
-                {String(i + 1).padStart(2, '0')}
-              </button>
-            ))}
+            {chapters.map((ch, idx) => {
+              const isLocked = ch.id > unlockedMax;
+              const isActive = idx === chapterIndex;
+              const isDone = completedIds.has(ch.id);
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    if (isLocked) {
+                      onLockedTap();
+                    } else {
+                      setDirection(idx >= chapterIndex ? 1 : -1);
+                      onSelectChapter(idx);
+                    }
+                  }}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium tracking-wider transition ${
+                    isActive
+                      ? 'bg-[#2b1e21] text-[#faf3f0] shadow-sm'
+                      : isLocked
+                        ? 'border border-[#2b1e21]/10 bg-[#2b1e21]/5 text-[#2b1e21]/35'
+                        : isDone
+                          ? 'border border-[#d898ac]/50 bg-[#f5a7c0]/20 text-[#5c2c3b] hover:bg-[#f5a7c0]/35'
+                          : 'border border-[#2b1e21]/15 bg-white/70 text-[#2b1e21]/80 hover:bg-white'
+                  }`}
+                >
+                  {isLocked && <Lock className="h-2.5 w-2.5" strokeWidth={2} />}
+                  <span>0{ch.id}</span>
+                </button>
+              );
+            })}
           </div>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#2b1e21]/15 text-[#2b1e21]/70 transition hover:bg-[#2b1e21]/8 hover:text-[#2b1e21]"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#2b1e21]/15 bg-white/60 text-[#2b1e21]/75 transition hover:bg-white hover:text-[#2b1e21]"
           >
-            <X className="h-4 w-4" strokeWidth={1.6} />
+            <X className="h-4 w-4" strokeWidth={1.7} />
           </button>
         </div>
 
-        {/* Scrollable fine-art letter sheet */}
-        <div className="letter-scroll overflow-y-auto px-6 pb-6 pt-6 sm:px-10 sm:pt-8">
-          <motion.div variants={container} initial="hidden" animate="show">
-            <motion.p
-              variants={itemAnim}
-              className="text-center text-[11px] font-medium uppercase tracking-[0.26em] text-[#8d5c68]"
+        {/* Main 3D Book-Flip IG Split-Card */}
+        <div className="letter-scroll book-perspective flex-1 overflow-y-auto p-4 sm:p-6">
+          <AnimatePresence mode="wait" custom={direction}>
+            <motion.div
+              key={`${chapter.id}-${slideIdx}`}
+              custom={direction}
+              variants={flipVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              style={{ transformOrigin: 'left center' }}
+              className="grid grid-cols-1 items-center gap-5 md:grid-cols-[1.02fr_1fr] md:gap-7"
             >
-              {letter.dateTag} &middot; {String(index + 1).padStart(2, '0')}/{String(total).padStart(2, '0')}
-            </motion.p>
+              {/* LEFT / TOP: IG Post Polaroid Card + Floating Cat Sticker */}
+              <div className="relative mx-auto w-full max-w-[380px]">
+                <div className="overflow-hidden rounded-[20px] border border-[#e3c7bf] bg-[#fffaf8] shadow-[0_18px_40px_-14px_rgba(43,30,33,0.28)]">
+                  {/* Mini IG Post Header */}
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-tr from-[#f5a7c0] to-[#f2d0a4] font-script text-sm font-bold text-[#2b1e21]">
+                        K
+                      </span>
+                      <div className="leading-tight">
+                        <p className="text-xs font-semibold text-[#2b1e21]">khoi.for.phuong</p>
+                        <p className="text-[10px] text-[#855a66]">{chapter.dateTag}</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-[#f5a7c0]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#7a3f52]">
+                      {slideIdx + 1}/{slides.length}
+                    </span>
+                  </div>
 
-            <motion.h2
-              variants={itemAnim}
-              id={`letter-title-${letter.id}`}
-              className="mt-2.5 text-center font-display text-[1.65rem] font-bold leading-snug text-[#2b1e21] sm:text-[2.05rem]"
-            >
-              {letter.title}
-            </motion.h2>
+                  {/* Clean-Crop Film-Graded Photo */}
+                  <div className="relative aspect-[4/4] w-full overflow-hidden bg-[#f2e2de] sm:aspect-[4/4.3]">
+                    <img
+                      src={activePhoto}
+                      alt={slide.imageCaption}
+                      crossOrigin="anonymous"
+                      loading="eager"
+                      className="pink-film-grade h-full w-full object-cover"
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          'radial-gradient(circle at center, rgba(255, 196, 214, 0.08) 45%, rgba(43, 18, 30, 0.14) 100%)',
+                      }}
+                    />
 
-            <motion.div variants={itemAnim} className="mx-auto my-5 flex items-center justify-center gap-3">
-              <span className="h-px w-12 bg-[#c798a4]/60" />
-              <span className="h-1.5 w-1.5 rotate-45 bg-[#c798a4]" />
-              <span className="h-px w-12 bg-[#c798a4]/60" />
+                    {/* Optional secondary photo switcher (e.g. Nhà Tù Hạnh Phúc movie screen in Ch. 2 Slide 3) */}
+                    {photoOptions.length > 1 && (
+                      <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5">
+                        {photoOptions.map((_, pIdx) => (
+                          <button
+                            key={pIdx}
+                            type="button"
+                            onClick={() => setPhotoToggle(pIdx)}
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-semibold backdrop-blur-md transition ${
+                              pIdx === photoToggle
+                                ? 'bg-[#2b1e21]/85 text-[#fff5f8]'
+                                : 'bg-white/75 text-[#2b1e21] hover:bg-white'
+                            }`}
+                          >
+                            {pIdx === 0 ? 'Gương Noel' : 'Rạp phim'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Mini IG Caption Bar */}
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <p className="truncate text-xs font-medium text-[#4a2f37]">{slide.imageCaption}</p>
+                    <button
+                      type="button"
+                      onClick={() => setLiked((v) => !v)}
+                      aria-label="Thả tim ảnh"
+                      className="shrink-0 p-1 text-[#d45780] transition active:scale-125"
+                    >
+                      <Heart className="h-4 w-4" fill={liked ? '#e25a88' : 'none'} strokeWidth={1.8} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Floating Die-Cut Cat Sticker perched cleanly on photo corner */}
+                <img
+                  src={slide.sticker}
+                  alt="Sticker mèo trắng dễ thương"
+                  crossOrigin="anonymous"
+                  className="animate-sticker-bob pointer-events-none absolute bottom-10 -right-3 z-20 h-20 w-20 object-contain drop-shadow-[0_8px_14px_rgba(43,30,33,0.28)] sm:bottom-11 sm:-right-5 sm:h-24 sm:w-24"
+                />
+              </div>
+
+              {/* RIGHT / BOTTOM: Bite-Sized Flipbook Story Card */}
+              <div className="flex flex-col justify-between px-1 pt-2 md:py-2">
+                <div>
+                  {/* IG-Stories-style slide progress bars */}
+                  <div className="mb-4 flex items-center gap-1.5">
+                    {slides.map((_, idx) => (
+                      <span
+                        key={idx}
+                        className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
+                          idx <= slideIdx
+                            ? 'bg-gradient-to-r from-[#e684a7] to-[#d9a679]'
+                            : 'bg-[#2b1e21]/12'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#9a5e70]">
+                    Mảnh 0{chapter.id}/0{chapters.length} &middot; {chapter.dateTag}
+                  </p>
+
+                  <h2
+                    id={`chapter-title-${chapter.id}`}
+                    className="mt-1.5 font-display text-[1.45rem] font-bold leading-snug text-[#2b1e21] sm:text-[1.85rem]"
+                  >
+                    {chapter.title}
+                  </h2>
+
+                  <p className="mt-4 text-[15px] font-normal leading-[1.8] text-[#2b1e21]/90 sm:text-[16px]">
+                    {slide.text}
+                  </p>
+
+                  {slide.highlight && (
+                    <div className="mt-4 rounded-2xl border border-[#e6b7c5]/60 bg-white/60 px-4 py-3.5">
+                      <p className="font-display text-[16px] font-medium italic leading-relaxed text-[#2b1e21]">
+                        <span className="pink-highlighter">{slide.highlight}</span>
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Step Navigation Buttons */}
+                <div className="mt-6 flex items-center gap-2.5">
+                  {slideIdx > 0 && (
+                    <button
+                      type="button"
+                      onClick={handlePrevSlide}
+                      aria-label="Trang trước"
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#2b1e21]/20 bg-white/75 text-[#2b1e21] transition hover:bg-white active:scale-95"
+                    >
+                      <ChevronLeft className="h-4 w-4" strokeWidth={1.8} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleNext}
+                    className="flex-1 rounded-full bg-gradient-to-r from-[#2b1e21] via-[#452831] to-[#2b1e21] px-5 py-3.5 text-sm font-semibold text-[#faf3f0] shadow-[0_10px_26px_-8px_rgba(43,30,33,0.55)] transition hover:brightness-110 active:scale-[0.98]"
+                  >
+                    {slide.nextButtonText}
+                  </button>
+                </div>
+              </div>
             </motion.div>
-
-            <motion.div variants={itemAnim}>
-              <StationeryPolaroid
-                src={letter.image}
-                secondarySrc={letter.secondaryImage}
-                caption={letter.label}
-                isBlank={!letter.image}
-                preferredImage={preferredImage}
-              />
-            </motion.div>
-
-            {letter.paragraphs.map((p, i) => (
-              <motion.p
-                key={i}
-                variants={itemAnim}
-                className="mb-4 text-[15px] font-normal leading-[1.85] text-[#2b1e21]/88 sm:text-[15.5px]"
-              >
-                {p}
-              </motion.p>
-            ))}
-
-            {/* Highlighted line with pastel pink editorial highlighter stroke */}
-            <motion.div variants={itemAnim} className="my-6 px-1 text-center">
-              <p className="font-display text-[17px] font-medium italic leading-[1.75] text-[#2b1e21] sm:text-[18.5px]">
-                <span className="pink-highlighter">{letter.highlightedLine}</span>
-              </p>
-            </motion.div>
-
-            <motion.p
-              variants={itemAnim}
-              className="mt-4 text-right font-script text-[1.7rem] text-[#6d3e4b]"
-            >
-              — {letter.signature}
-            </motion.p>
-          </motion.div>
-        </div>
-
-        {/* Footer navigation */}
-        <div className="safe-bottom flex items-center justify-between gap-2.5 border-t border-[#2b1e21]/10 bg-[#f4e7e2]/80 px-5 pt-3 sm:px-8">
-          <button
-            type="button"
-            onClick={() => onSelectIndex(prevIdx)}
-            className="flex items-center gap-1.5 rounded-full border border-[#2b1e21]/20 bg-white/60 px-4 py-2.5 text-xs font-medium text-[#2b1e21] transition hover:bg-white sm:text-sm"
-          >
-            <ChevronLeft className="h-4 w-4" strokeWidth={1.6} />
-            Trước
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full px-3.5 py-2.5 text-xs font-medium text-[#2b1e21]/65 transition hover:text-[#2b1e21] sm:text-sm"
-          >
-            Đóng lại
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectIndex(nextIdx)}
-            className="flex items-center gap-1.5 rounded-full bg-[#2b1e21] px-4 py-2.5 text-xs font-medium text-[#faf3f0] shadow-sm transition hover:bg-[#3d2a2f] sm:text-sm"
-          >
-            Lá tiếp theo
-            <ChevronRight className="h-4 w-4" strokeWidth={1.6} />
-          </button>
+          </AnimatePresence>
         </div>
       </motion.article>
     </motion.div>

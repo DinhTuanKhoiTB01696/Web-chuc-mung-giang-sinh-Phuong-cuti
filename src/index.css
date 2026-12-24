@@ -92,6 +92,28 @@ button {
     border-color: rgba(245, 167, 192, 0.65);
     background: rgba(34, 18, 36, 0.82);
   }
+  .polaroid-tag--current {
+    border-color: rgba(245, 167, 192, 0.85);
+    background: linear-gradient(110deg, rgba(245, 167, 192, 0.3), rgba(242, 208, 164, 0.25));
+    box-shadow: 0 0 22px -2px rgba(245, 167, 192, 0.72);
+  }
+  .polaroid-tag--locked {
+    border-color: rgba(255, 245, 248, 0.14);
+    background: rgba(14, 9, 18, 0.52);
+    color: rgba(255, 245, 248, 0.5);
+  }
+}
+
+@keyframes sticker-bob {
+  0%, 100% { transform: translateY(0px) rotate(-3deg); }
+  50% { transform: translateY(-6px) rotate(3deg); }
+}
+.animate-sticker-bob {
+  animation: sticker-bob 3.2s ease-in-out infinite;
+}
+
+.book-perspective {
+  perspective: 1400px;
 }
 
 /* Unified Pink-Champagne film color grade on rendered Polaroids & cards */

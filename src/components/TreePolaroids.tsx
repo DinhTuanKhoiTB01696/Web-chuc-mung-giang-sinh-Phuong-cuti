@@ -1,57 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
+import { Check, Lock, Sparkles } from 'lucide-react';
 import * as THREE from 'three';
 import { TREE_BASE_Y, TREE_HEIGHT, treeRadiusAt } from './RealisticPinkTree';
-import type { TreePolaroidItem } from '../data/content';
+import type { MemoryChapter } from '../data/content';
 
 interface Props {
-  items: TreePolaroidItem[];
-  readIds: Set<number>;
+  chapters: MemoryChapter[];
+  unlockedMax: number;
+  completedIds: Set<number>;
   revealed: boolean;
   showLabels: boolean;
-  onSelect: (item: TreePolaroidItem, worldPos: THREE.Vector3) => void;
+  onSelectUnlocked: (chapter: MemoryChapter, worldPos: THREE.Vector3) => void;
+  onSelectLocked: (chapter: MemoryChapter) => void;
 }
 
-/** Well-spaced placement around the sculpted pine tiers. Index 2 (13/12 King BBQ) is front-center Hero. */
+/** 6 well-spaced Polaroids orbiting the Pink Atelier tree. #1 is front-center so it greets her immediately. */
 const PLACEMENTS: { h: number; angle: number; tiltZ: number }[] = [
-  { h: 0.68, angle: -0.78, tiltZ: 0.08 },   // 01 Ao dai (upper-left)
-  { h: 0.62, angle: 0.85, tiltZ: -0.07 },   // 02 Window smile (upper-right)
-  { h: 0.43, angle: 0.0, tiltZ: 0.03 },     // 03 King BBQ (Hero front-center)
-  { h: 0.22, angle: -0.72, tiltZ: -0.06 },  // 04 Noel mirror (lower-left)
-  { h: 0.26, angle: 0.92, tiltZ: 0.07 },    // 05 Kitty locket (lower-right)
-  { h: 0.48, angle: -2.2, tiltZ: -0.05 },   // 06 Lake sunset (back-left)
-  { h: 0.40, angle: 2.24, tiltZ: 0.06 },    // 07 Blank slot (back-right)
+  { h: 0.56, angle: 0.0, tiltZ: 0.03 },      // 01 front-center (initial unlocked hero)
+  { h: 0.36, angle: 0.82, tiltZ: -0.06 },    // 02 front-right
+  { h: 0.32, angle: -0.84, tiltZ: 0.06 },    // 03 front-left
+  { h: 0.52, angle: 1.98, tiltZ: -0.05 },    // 04 mid-right
+  { h: 0.46, angle: -2.02, tiltZ: 0.05 },    // 05 mid-left
+  { h: 0.30, angle: Math.PI, tiltZ: -0.04 }, // 06 back-center
 ];
 
-function drawWrappedText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  cx: number,
-  startY: number,
-  maxWidth: number,
-  lineHeight: number,
-) {
-  const words = text.split(' ');
-  const lines: string[] = [];
-  let current = '';
-  for (const w of words) {
-    const test = current ? `${current} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && current) {
-      lines.push(current);
-      current = w;
-    } else {
-      current = test;
-    }
-  }
-  if (current) lines.push(current);
-  const totalH = (lines.length - 1) * lineHeight;
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, cx, startY - totalH / 2 + idx * lineHeight);
-  });
-}
-
-function buildPolaroidCanvas(item: TreePolaroidItem, img?: HTMLImageElement): HTMLCanvasElement {
+function buildPolaroidCanvas(chapter: MemoryChapter, locked: boolean, img?: HTMLImageElement): HTMLCanvasElement {
   const W = 512;
   const H = 640;
   const c = document.createElement('canvas');
@@ -59,15 +34,59 @@ function buildPolaroidCanvas(item: TreePolaroidItem, img?: HTMLImageElement): HT
   c.height = H;
   const ctx = c.getContext('2d')!;
 
-  // Cream-blush fine-art Polaroid stock
+  if (locked) {
+    // Frosted dim plum-blush veil so future chapters stay mysterious until unlocked
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#362333');
+    bg.addColorStop(1, '#221524');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = 'rgba(242, 208, 164, 0.25)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, W - 8, H - 8);
+
+    const pad = 34;
+    const winW = W - pad * 2;
+    const winH = 468;
+    const winBg = ctx.createLinearGradient(pad, pad, pad + winW, pad + winH);
+    winBg.addColorStop(0, 'rgba(245, 167, 192, 0.14)');
+    winBg.addColorStop(1, 'rgba(242, 208, 164, 0.08)');
+    ctx.fillStyle = winBg;
+    ctx.fillRect(pad, pad, winW, winH);
+
+    // Draw clean geometric padlock icon in the center
+    const cx = W / 2;
+    const cy = pad + winH / 2 - 12;
+    ctx.strokeStyle = 'rgba(242, 208, 164, 0.65)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 26, 28, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(245, 167, 192, 0.3)';
+    ctx.strokeStyle = 'rgba(242, 208, 164, 0.7)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(cx - 42, cy - 22, 84, 72, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 245, 248, 0.72)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '500 26px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(`Mảnh 0${chapter.id} • Đang khóa`, cx, pad + winH + 54);
+    return c;
+  }
+
+  // Unlocked cream-blush fine-art Polaroid paper
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#fdf8f5');
   bg.addColorStop(1, '#f4e6e2');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle paper frame border
-  ctx.strokeStyle = 'rgba(212, 168, 146, 0.35)';
+  ctx.strokeStyle = 'rgba(212, 168, 146, 0.4)';
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, W - 4, H - 4);
 
@@ -75,49 +94,7 @@ function buildPolaroidCanvas(item: TreePolaroidItem, img?: HTMLImageElement): HT
   const winW = W - pad * 2;
   const winH = 472;
 
-  if (item.isBlank) {
-    // Frosted cream-pink blank Polaroid slot
-    const cardGrad = ctx.createLinearGradient(pad, pad, pad + winW, pad + winH);
-    cardGrad.addColorStop(0, '#f8e6eb');
-    cardGrad.addColorStop(0.5, '#f2d9e2');
-    cardGrad.addColorStop(1, '#f5e4db');
-    ctx.fillStyle = cardGrad;
-    ctx.fillRect(pad, pad, winW, winH);
-
-    // Delicate dashed champagne inner frame
-    ctx.save();
-    ctx.setLineDash([10, 8]);
-    ctx.strokeStyle = 'rgba(182, 128, 138, 0.55)';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(pad + 22, pad + 22, winW - 44, winH - 44);
-    ctx.restore();
-
-    // Minimal plus emblem
-    ctx.strokeStyle = 'rgba(150, 92, 110, 0.5)';
-    ctx.lineWidth = 2.5;
-    const cx = W / 2;
-    const cy = pad + 135;
-    ctx.beginPath();
-    ctx.moveTo(cx - 18, cy);
-    ctx.lineTo(cx + 18, cy);
-    ctx.moveTo(cx, cy - 18);
-    ctx.lineTo(cx, cy + 18);
-    ctx.stroke();
-
-    ctx.fillStyle = '#4a2e36';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'italic 500 28px "Playfair Display", Georgia, serif';
-    drawWrappedText(
-      ctx,
-      item.blankText || 'Dành cho buổi đi chơi tiếp theo — nếu bà chịu đi cùng tui',
-      cx,
-      pad + 275,
-      winW - 84,
-      40,
-    );
-  } else if (img) {
-    // Center-crop ("cover") so portrait & landscape photos never stretch
+  if (img) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(pad, pad, winW, winH);
@@ -138,18 +115,17 @@ function buildPolaroidCanvas(item: TreePolaroidItem, img?: HTMLImageElement): HT
     }
     ctx.drawImage(img, dx, dy, drawW, drawH);
 
-    // Unified warm-blush film tint & soft vignette
+    // Warm blush film tint & subtle vignette
     ctx.fillStyle = 'rgba(255, 196, 214, 0.08)';
     ctx.fillRect(pad, pad, winW, winH);
 
     const vig = ctx.createRadialGradient(W / 2, pad + winH / 2, winW * 0.25, W / 2, pad + winH / 2, winW * 0.78);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(35,14,26,0.22)');
+    vig.addColorStop(1, 'rgba(35,14,26,0.2)');
     ctx.fillStyle = vig;
     ctx.fillRect(pad, pad, winW, winH);
     ctx.restore();
   } else {
-    // Graceful frosted blush placeholder while loading or if offline
     const ph = ctx.createLinearGradient(pad, pad, pad + winW, pad + winH);
     ph.addColorStop(0, '#f3dce4');
     ph.addColorStop(1, '#e8cbd6');
@@ -158,51 +134,56 @@ function buildPolaroidCanvas(item: TreePolaroidItem, img?: HTMLImageElement): HT
     ctx.fillStyle = '#6f4a56';
     ctx.textAlign = 'center';
     ctx.font = 'italic 500 24px "Playfair Display", Georgia, serif';
-    ctx.fillText(item.caption, W / 2, pad + winH / 2);
+    ctx.fillText(chapter.orbLabel, W / 2, pad + winH / 2);
   }
 
-  // Thin recessed inner edge around photo
   ctx.strokeStyle = 'rgba(43, 30, 33, 0.14)';
   ctx.lineWidth = 2;
   ctx.strokeRect(pad, pad, winW, winH);
 
-  // Caption on Polaroid chin
   ctx.fillStyle = '#3b252b';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'italic 500 29px "Playfair Display", Georgia, serif';
-  ctx.fillText(item.caption, W / 2, pad + winH + 56);
+  ctx.font = 'italic 600 27px "Playfair Display", Georgia, serif';
+  ctx.fillText(chapter.orbLabel, W / 2, pad + winH + 56);
 
-  ctx.fillStyle = 'rgba(130, 82, 96, 0.7)';
+  ctx.fillStyle = 'rgba(130, 82, 96, 0.75)';
   ctx.font = '500 17px "Be Vietnam Pro", sans-serif';
-  ctx.fillText(`NO. ${item.subCaption}`, W / 2, pad + winH + 98);
+  ctx.fillText(chapter.dateTag.toUpperCase(), W / 2, pad + winH + 98);
 
   return c;
 }
 
 function PolaroidFrame({
-  item,
+  chapter,
   index,
-  read,
+  locked,
+  isCurrent,
+  completed,
   revealed,
   showLabel,
-  onSelect,
+  onSelectUnlocked,
+  onSelectLocked,
 }: {
-  item: TreePolaroidItem;
+  chapter: MemoryChapter;
   index: number;
-  read: boolean;
+  locked: boolean;
+  isCurrent: boolean;
+  completed: boolean;
   revealed: boolean;
   showLabel: boolean;
-  onSelect: Props['onSelect'];
+  onSelectUnlocked: Props['onSelectUnlocked'];
+  onSelectLocked: Props['onSelectLocked'];
 }) {
   const pivotRef = useRef<THREE.Group>(null);
   const scaleRef = useRef(0.001);
   const facingRef = useRef(true);
   const [hovered, setHovered] = useState(false);
   const [frontFacing, setFrontFacing] = useState(true);
+  const loadedImgRef = useRef<HTMLImageElement | null>(null);
 
   const placement = PLACEMENTS[index % PLACEMENTS.length];
-  const radius = treeRadiusAt(placement.h) + (item.isHero ? 0.42 : 0.34);
+  const radius = treeRadiusAt(placement.h) + (isCurrent ? 0.44 : 0.35);
   const pos = useMemo(
     () =>
       new THREE.Vector3(
@@ -212,56 +193,69 @@ function PolaroidFrame({
       ),
     [placement.angle, placement.h, radius],
   );
-  const outward = useMemo(() => new THREE.Vector2(Math.sin(placement.angle), Math.cos(placement.angle)), [placement.angle]);
+  const outward = useMemo(
+    () => new THREE.Vector2(Math.sin(placement.angle), Math.cos(placement.angle)),
+    [placement.angle],
+  );
 
-  // Create initial canvas texture immediately (blank slot or loading placeholder), then upgrade when photo loads
   const texture = useMemo(() => {
-    const t = new THREE.CanvasTexture(buildPolaroidCanvas(item));
+    const t = new THREE.CanvasTexture(buildPolaroidCanvas(chapter, true));
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
     return t;
-  }, [item]);
+  }, [chapter]);
 
+  // Preload chapter cover photo so unlocking swaps texture instantly
   useEffect(() => {
-    if (item.isBlank || !item.image) return;
+    const cover = chapter.slides[0]?.image;
+    if (!cover) return;
     let alive = true;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (!alive) return;
-      const canvas = buildPolaroidCanvas(item, img);
-      texture.image = canvas;
-      texture.needsUpdate = true;
+      loadedImgRef.current = img;
+      if (!locked) {
+        texture.image = buildPolaroidCanvas(chapter, false, img);
+        texture.needsUpdate = true;
+      }
     };
-    img.src = item.image;
+    img.src = cover;
     return () => {
       alive = false;
     };
-  }, [item, texture]);
+  }, [chapter, locked, texture]);
+
+  // Redraw whenever locked state changes
+  useEffect(() => {
+    texture.image = buildPolaroidCanvas(chapter, locked, loadedImgRef.current ?? undefined);
+    texture.needsUpdate = true;
+  }, [chapter, locked, texture]);
 
   useEffect(() => () => texture.dispose(), [texture]);
 
-  const width = item.isHero ? 1.02 : 0.84;
+  const width = isCurrent ? 1.02 : 0.84;
   const height = width * 1.25;
 
   useFrame((state, delta) => {
     const g = pivotRef.current;
     if (!g) return;
-    const targetScale = revealed ? (hovered ? 1.1 : 1.0) : 0.001;
+    const t = state.clock.elapsedTime;
+    const pulse = isCurrent ? 1 + Math.sin(t * 2.8) * 0.035 : 1;
+    const baseTarget = locked ? 0.92 : hovered ? 1.1 : 1.0;
+    const targetScale = revealed ? baseTarget * pulse : 0.001;
     scaleRef.current = THREE.MathUtils.damp(scaleRef.current, targetScale, 4.5, delta);
     g.scale.setScalar(Math.max(scaleRef.current, 0.001));
     g.visible = scaleRef.current > 0.02;
 
-    const t = state.clock.elapsedTime;
-    g.rotation.z = placement.tiltZ + Math.sin(t * 0.95 + index * 1.35) * 0.045;
-    g.rotation.x = 0.1 + Math.cos(t * 0.72 + index * 1.9) * 0.035;
+    g.rotation.z = placement.tiltZ + Math.sin(t * 0.95 + index * 1.35) * (locked ? 0.02 : 0.045);
+    g.rotation.x = 0.08 + Math.cos(t * 0.72 + index * 1.9) * (locked ? 0.015 : 0.035);
 
-    // Hide label when Polaroid is on the far side of the tree
     const camX = state.camera.position.x;
     const camZ = state.camera.position.z;
     const camLen = Math.hypot(camX, camZ) || 1;
     const dot = (outward.x * camX + outward.y * camZ) / camLen;
-    const isFront = dot > 0.12;
+    const isFront = dot > 0.08;
     if (isFront !== facingRef.current) {
       facingRef.current = isFront;
       setFrontFacing(isFront);
@@ -270,28 +264,35 @@ function PolaroidFrame({
 
   const handleClick = (e?: ThreeEvent<MouseEvent>) => {
     e?.stopPropagation();
+    if (locked) {
+      onSelectLocked(chapter);
+      return;
+    }
     if (!pivotRef.current) return;
     const wp = new THREE.Vector3();
     pivotRef.current.getWorldPosition(wp);
-    onSelect(item, wp);
+    onSelectUnlocked(chapter, wp);
   };
 
   return (
     <group position={pos} rotation={[0, placement.angle, 0]}>
       <group ref={pivotRef}>
-        {/* Silk hanging thread up toward the pine branch */}
+        {/* Hanging silk wire & champagne clip */}
         <mesh position={[0, height / 2 + 0.16, -0.02]}>
           <cylinderGeometry args={[0.005, 0.005, 0.34, 6]} />
-          <meshStandardMaterial color="#f2d0a4" metalness={0.85} roughness={0.25} />
+          <meshStandardMaterial color={locked ? '#6f5c66' : '#f2d0a4'} metalness={0.85} roughness={0.25} />
         </mesh>
-
-        {/* Champagne-gold atelier clip */}
         <mesh position={[0, height / 2 + 0.015, 0.01]}>
           <boxGeometry args={[0.14, 0.08, 0.055]} />
-          <meshPhysicalMaterial color="#f2d0a4" metalness={0.92} roughness={0.18} clearcoat={0.8} />
+          <meshPhysicalMaterial
+            color={locked ? '#6e5866' : '#f2d0a4'}
+            metalness={0.9}
+            roughness={0.2}
+            clearcoat={0.8}
+          />
         </mesh>
 
-        {/* Physical cream-ivory Polaroid board */}
+        {/* Physical Polaroid board */}
         <mesh
           onClick={handleClick}
           onPointerOver={(e) => {
@@ -306,57 +307,64 @@ function PolaroidFrame({
         >
           <boxGeometry args={[width, height, 0.024]} />
           <meshStandardMaterial
-            color="#f5e9e4"
-            roughness={0.65}
+            color={locked ? '#2a1a28' : '#f5e9e4'}
+            roughness={locked ? 0.5 : 0.65}
             metalness={0.05}
-            transparent={item.isBlank}
-            opacity={item.isBlank ? 0.9 : 1}
+            transparent={locked}
+            opacity={locked ? 0.65 : 1}
           />
         </mesh>
 
-        {/* Printed front surface with slight glossy clearcoat laminate */}
+        {/* Front face */}
         <mesh position={[0, 0, 0.0135]}>
           <planeGeometry args={[width, height]} />
           <meshPhysicalMaterial
             map={texture}
-            roughness={item.isBlank ? 0.32 : 0.28}
+            roughness={locked ? 0.45 : 0.28}
             metalness={0.04}
-            clearcoat={0.45}
+            clearcoat={locked ? 0.2 : 0.45}
             clearcoatRoughness={0.22}
-            transparent={item.isBlank}
-            opacity={item.isBlank ? 0.92 : 1}
-            emissive="#fff0f4"
-            emissiveIntensity={hovered ? 0.14 : 0.04}
+            transparent={locked}
+            opacity={locked ? 0.72 : 1}
+            emissive={isCurrent ? '#ffb8d0' : '#fff0f4'}
+            emissiveIntensity={locked ? 0.01 : isCurrent ? 0.22 : hovered ? 0.14 : 0.04}
           />
         </mesh>
 
-        {/* Subtle warm backing face */}
+        {/* Back face */}
         <mesh position={[0, 0, -0.0135]} rotation={[0, Math.PI, 0]}>
           <planeGeometry args={[width * 0.94, height * 0.94]} />
-          <meshStandardMaterial color="#e8d6d0" roughness={0.8} />
+          <meshStandardMaterial color={locked ? '#221524' : '#e8d6d0'} roughness={0.8} transparent={locked} opacity={locked ? 0.65 : 1} />
         </mesh>
 
-        {/* Subtle Hero champagne rim glow */}
-        {item.isHero && (
-          <mesh position={[0, 0, -0.002]}>
-            <planeGeometry args={[width + 0.05, height + 0.05]} />
-            <meshBasicMaterial color="#f2d0a4" transparent opacity={0.28} side={THREE.DoubleSide} />
+        {/* Radiant champagne-pink aura behind the CURRENT active memory to unlock */}
+        {isCurrent && (
+          <mesh position={[0, 0, -0.005]}>
+            <planeGeometry args={[width + 0.14, height + 0.14]} />
+            <meshBasicMaterial color="#f5a7c0" transparent opacity={0.42} side={THREE.DoubleSide} toneMapped={false} />
           </mesh>
         )}
 
         {showLabel && frontFacing && (
-          <Html position={[0, -height / 2 - 0.17, 0.04]} center zIndexRange={[18, 8]} style={{ pointerEvents: 'auto' }}>
+          <Html position={[0, -height / 2 - 0.18, 0.04]} center zIndexRange={[18, 8]} style={{ pointerEvents: 'auto' }}>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleClick();
               }}
-              className="polaroid-tag"
+              className={`polaroid-tag ${
+                locked ? 'polaroid-tag--locked' : isCurrent ? 'polaroid-tag--current' : ''
+              }`}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#f5a7c0]" />
-              <span>{item.caption}</span>
-              {read && <span className="text-[9px] text-[#f2d0a4]">•</span>}
+              {locked ? (
+                <Lock className="h-2.5 w-2.5 text-[#fff5f8]/55" strokeWidth={1.8} />
+              ) : completed ? (
+                <Check className="h-2.5 w-2.5 text-[#f2d0a4]" strokeWidth={2.2} />
+              ) : (
+                <Sparkles className="h-2.5 w-2.5 text-[#f5a7c0]" strokeWidth={2} />
+              )}
+              <span>{chapter.orbLabel}</span>
             </button>
           </Html>
         )}
@@ -365,21 +373,37 @@ function PolaroidFrame({
   );
 }
 
-/** 7 physical hanging Polaroids mounted directly on the Pink Atelier tree branches. */
-export default function TreePolaroids({ items, readIds, revealed, showLabels, onSelect }: Props) {
+/** 6 sequential Polaroid memories hanging on the Pink Atelier tree (strict 1 -> 2 -> 3 -> 4 -> 5 -> 6 unlock). */
+export default function TreePolaroids({
+  chapters,
+  unlockedMax,
+  completedIds,
+  revealed,
+  showLabels,
+  onSelectUnlocked,
+  onSelectLocked,
+}: Props) {
   return (
     <group>
-      {items.map((item, idx) => (
-        <PolaroidFrame
-          key={item.id}
-          item={item}
-          index={idx}
-          read={readIds.has(item.letterId)}
-          revealed={revealed}
-          showLabel={showLabels}
-          onSelect={onSelect}
-        />
-      ))}
+      {chapters.map((chapter, idx) => {
+        const locked = chapter.id > unlockedMax;
+        const completed = completedIds.has(chapter.id);
+        const isCurrent = chapter.id === unlockedMax && !completed;
+        return (
+          <PolaroidFrame
+            key={chapter.id}
+            chapter={chapter}
+            index={idx}
+            locked={locked}
+            isCurrent={isCurrent}
+            completed={completed}
+            revealed={revealed}
+            showLabel={showLabels}
+            onSelectUnlocked={onSelectUnlocked}
+            onSelectLocked={onSelectLocked}
+          />
+        );
+      })}
     </group>
   );
 }

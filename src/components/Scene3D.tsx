@@ -17,18 +17,20 @@ import TreeStarCrown from './TreeStarCrown';
 import TreePolaroids from './TreePolaroids';
 import Snowfall3D from './Snowfall3D';
 import GoldenBurst from './GoldenBurst';
-import { TREE_POLAROIDS, type TreePolaroidItem } from '../data/content';
+import { MEMORY_CHAPTERS, type MemoryChapter } from '../data/content';
 
 export type Stage = 'intro' | 'universe';
 
 interface Props {
   stage: Stage;
   isMobile: boolean;
-  readIds: Set<number>;
+  unlockedMax: number;
+  completedIds: Set<number>;
   modalOpen: boolean;
   cleanView: boolean;
   burstKey: number;
-  onPolaroidSelect: (item: TreePolaroidItem) => void;
+  onChapterSelect: (chapter: MemoryChapter) => void;
+  onLockedTap: (chapter: MemoryChapter) => void;
 }
 
 const TARGET = new THREE.Vector3(0, 0.25, 0);
@@ -53,7 +55,6 @@ function AtelierBackdrop() {
             vec3 center = vec3(0.043, 0.024, 0.063);  // #0b0610 velvety midnight-plum
             vec3 outer  = vec3(0.016, 0.012, 0.031);  // #040308 obsidian-rose void
             vec3 col = mix(center, outer, smoothstep(0.0, 0.78, d));
-            // Subtle blush atelier studio halo behind the tree
             col += vec3(0.16, 0.06, 0.11) * 0.22 * exp(-d * d * 4.5);
             gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0);
           }
@@ -130,14 +131,12 @@ function CameraRig({ stage, isMobile, modalOpen, focus }: RigProps) {
     });
   };
 
-  // Cinematic glide into the snowglobe facing the Hero 13/12 King BBQ Polaroid
   useEffect(() => {
     if (stage !== 'universe') return;
-    tweenTo(new THREE.Vector3(0.4, 0.85, homeDist), TARGET, 3.0, () => setReady(true));
+    tweenTo(new THREE.Vector3(0.35, 0.9, homeDist), TARGET, 2.8, () => setReady(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
-  // Smoothly fly closer to the tapped Polaroid
   useEffect(() => {
     if (!focus) return;
     const radial = new THREE.Vector3(focus.pos.x, 0, focus.pos.z);
@@ -146,10 +145,10 @@ function CameraRig({ stage, isMobile, modalOpen, focus }: RigProps) {
     const dist = isMobile ? 7.6 : 6.4;
     const to = new THREE.Vector3(
       radial.x * dist,
-      Math.max(-1.2, Math.min(2.6, focus.pos.y + 0.25)),
+      Math.max(-1.0, Math.min(2.6, focus.pos.y + 0.25)),
       radial.z * dist,
     );
-    tweenTo(to, focus.pos, 0.9);
+    tweenTo(to, focus.pos, 0.85);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
@@ -168,7 +167,7 @@ function CameraRig({ stage, isMobile, modalOpen, focus }: RigProps) {
       enableZoom={stage === 'universe'}
       enableRotate={stage === 'universe'}
       autoRotate={!modalOpen}
-      autoRotateSpeed={stage === 'intro' ? 0.22 : 0.35}
+      autoRotateSpeed={stage === 'intro' ? 0.22 : 0.32}
       rotateSpeed={0.55}
       zoomSpeed={0.65}
     />
@@ -178,22 +177,24 @@ function CameraRig({ stage, isMobile, modalOpen, focus }: RigProps) {
 export default function Scene3D({
   stage,
   isMobile,
-  readIds,
+  unlockedMax,
+  completedIds,
   modalOpen,
   cleanView,
   burstKey,
-  onPolaroidSelect,
+  onChapterSelect,
+  onLockedTap,
 }: Props) {
   const [focus, setFocus] = useState<{ pos: THREE.Vector3; n: number } | null>(null);
   const timer = useRef<number>();
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const handleSelect = (item: TreePolaroidItem, pos: THREE.Vector3) => {
+  const handleSelectUnlocked = (chapter: MemoryChapter, pos: THREE.Vector3) => {
     if (modalOpen) return;
     setFocus((f) => ({ pos, n: (f?.n ?? 0) + 1 }));
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => onPolaroidSelect(item), 560);
+    timer.current = window.setTimeout(() => onChapterSelect(chapter), 480);
   };
 
   return (
@@ -206,7 +207,6 @@ export default function Scene3D({
       <AtelierBackdrop />
       <fog attach="fog" args={['#06030a', 10.5, 22]} />
 
-      {/* Procedural night studio environment with soft blush & champagne Lightformers (zero external HDR fetch) */}
       <Environment resolution={256} frames={1}>
         <Lightformer
           form="ring"
@@ -241,7 +241,6 @@ export default function Scene3D({
         />
       </Environment>
 
-      {/* Studio key & blush rim lighting */}
       <ambientLight intensity={0.28} color="#f5d9e4" />
       <directionalLight position={[-6, 7, -5]} intensity={1.35} color="#ffb3cf" />
       <directionalLight position={[5, 6, 7]} intensity={0.95} color="#ffd7c2" />
@@ -255,15 +254,17 @@ export default function Scene3D({
         <RealisticPinkTree isMobile={isMobile} revealed={stage === 'universe'} />
         <TreeStarCrown revealed={stage === 'universe'} />
         <TreePolaroids
-          items={TREE_POLAROIDS}
-          readIds={readIds}
+          chapters={MEMORY_CHAPTERS}
+          unlockedMax={unlockedMax}
+          completedIds={completedIds}
           revealed={stage === 'universe'}
           showLabels={stage === 'universe' && !modalOpen && !cleanView}
-          onSelect={handleSelect}
+          onSelectUnlocked={handleSelectUnlocked}
+          onSelectLocked={onLockedTap}
         />
 
         <ReflectiveMirrorFloor isMobile={isMobile} />
-        <GoldenBurst trigger={burstKey} count={isMobile ? 1100 : 1800} />
+        <GoldenBurst trigger={burstKey} count={isMobile ? 1200 : 2000} />
       </Suspense>
 
       <CameraRig stage={stage} isMobile={isMobile} modalOpen={modalOpen} focus={focus} />
