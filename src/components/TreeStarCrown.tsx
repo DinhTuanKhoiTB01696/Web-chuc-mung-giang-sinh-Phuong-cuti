@@ -1,21 +1,22 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { TREE_TOP_Y } from '../utils/particleShapes';
+import { TREE_TOP_Y } from './RealisticPinkTree';
 
-/** Radiant golden 5-point crystal star crowning the tree. */
-export default function TreeStarCrown({ visible }: { visible: boolean }) {
+/** Sculpted champagne-gold 3D atelier star crowning the pink tree. */
+export default function TreeStarCrown({ revealed }: { revealed: boolean }) {
   const group = useRef<THREE.Group>(null);
-  const halo = useRef<THREE.Mesh>(null);
-  const scaleRef = useRef(0);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const scaleRef = useRef(0.01);
 
   const starGeo = useMemo(() => {
     const shape = new THREE.Shape();
-    const spikes = 5;
-    const outer = 0.42;
-    const inner = 0.18;
+    const spikes = 8;
+    const outer = 0.44;
+    const inner = 0.14;
     for (let i = 0; i < spikes * 2; i++) {
-      const r = i % 2 === 0 ? outer : inner;
+      const isMajor = i % 4 === 0;
+      const r = i % 2 === 0 ? (isMajor ? outer : outer * 0.72) : inner;
       const a = (i / (spikes * 2)) * Math.PI * 2 + Math.PI / 2;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
@@ -24,11 +25,11 @@ export default function TreeStarCrown({ visible }: { visible: boolean }) {
     }
     shape.closePath();
     const g = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.08,
+      depth: 0.05,
       bevelEnabled: true,
-      bevelThickness: 0.07,
-      bevelSize: 0.05,
-      bevelSegments: 2,
+      bevelThickness: 0.05,
+      bevelSize: 0.035,
+      bevelSegments: 3,
     });
     g.center();
     return g;
@@ -39,9 +40,10 @@ export default function TreeStarCrown({ visible }: { visible: boolean }) {
     c.width = c.height = 128;
     const ctx = c.getContext('2d')!;
     const grd = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,240,200,1)');
-    grd.addColorStop(0.25, 'rgba(255,215,130,0.55)');
-    grd.addColorStop(1, 'rgba(255,215,130,0)');
+    grd.addColorStop(0, 'rgba(255,245,235,0.95)');
+    grd.addColorStop(0.28, 'rgba(242,208,164,0.45)');
+    grd.addColorStop(0.6, 'rgba(245,167,192,0.14)');
+    grd.addColorStop(1, 'rgba(245,167,192,0)');
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, 128, 128);
     const t = new THREE.CanvasTexture(c);
@@ -52,45 +54,58 @@ export default function TreeStarCrown({ visible }: { visible: boolean }) {
   useFrame((state, delta) => {
     const g = group.current;
     if (!g) return;
-    scaleRef.current = THREE.MathUtils.damp(scaleRef.current, visible ? 1 : 0, 3, delta);
+    scaleRef.current = THREE.MathUtils.damp(scaleRef.current, revealed ? 1 : 0.01, 2.5, delta);
     const t = state.clock.elapsedTime;
-    const s = scaleRef.current * (1 + Math.sin(t * 2.2) * 0.05);
-    g.scale.setScalar(Math.max(s, 0.0001));
-    g.visible = scaleRef.current > 0.01;
-    g.rotation.y += delta * 0.9;
-    g.position.y = TREE_TOP_Y + 0.35 + Math.sin(t * 1.3) * 0.06;
-    if (halo.current) {
-      const m = halo.current.material as THREE.MeshBasicMaterial;
-      m.opacity = 0.75 + Math.sin(t * 3) * 0.2;
-      halo.current.rotation.z = t * 0.2;
+    const s = scaleRef.current * (1 + Math.sin(t * 2.0) * 0.035);
+    g.scale.setScalar(Math.max(s, 0.001));
+    g.visible = scaleRef.current > 0.02;
+    g.rotation.y += delta * 0.55;
+    g.position.y = TREE_TOP_Y + 0.34 + Math.sin(t * 1.2) * 0.04;
+    if (ringRef.current) {
+      ringRef.current.rotation.z = -t * 0.25;
+      ringRef.current.rotation.x = Math.sin(t * 0.6) * 0.3;
     }
   });
 
   return (
-    <group ref={group} position={[0, TREE_TOP_Y + 0.35, 0]}>
+    <group ref={group} position={[0, TREE_TOP_Y + 0.34, 0]}>
       <mesh geometry={starGeo}>
-        <meshStandardMaterial
-          color="#ffd782"
-          emissive="#ffb347"
-          emissiveIntensity={2.4}
-          metalness={0.6}
-          roughness={0.25}
+        <meshPhysicalMaterial
+          color="#f2d0a4"
+          emissive="#f2d0a4"
+          emissiveIntensity={1.15}
+          metalness={0.9}
+          roughness={0.14}
+          clearcoat={1}
+          clearcoatRoughness={0.1}
           toneMapped={false}
         />
       </mesh>
       <mesh>
-        <octahedronGeometry args={[0.14, 0]} />
-        <meshBasicMaterial color="#fff6e5" toneMapped={false} />
+        <octahedronGeometry args={[0.11, 0]} />
+        <meshBasicMaterial color="#fff5f8" toneMapped={false} />
       </mesh>
-      {/* billboard glow halo (faces camera via sprite) */}
-      <sprite scale={[2.4, 2.4, 1]}>
-        <spriteMaterial map={haloTex} transparent depthWrite={false} blending={THREE.AdditiveBlending} opacity={0.9} />
+      <mesh ref={ringRef}>
+        <torusGeometry args={[0.56, 0.009, 12, 64]} />
+        <meshStandardMaterial
+          color="#f2d0a4"
+          emissive="#f2d0a4"
+          emissiveIntensity={0.65}
+          metalness={0.95}
+          roughness={0.18}
+        />
+      </mesh>
+      <sprite scale={[2.2, 2.2, 1]}>
+        <spriteMaterial
+          map={haloTex}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          opacity={0.75}
+        />
       </sprite>
-      <mesh ref={halo}>
-        <ringGeometry args={[0.55, 0.58, 64]} />
-        <meshBasicMaterial color="#ffd782" transparent opacity={0.8} side={THREE.DoubleSide} toneMapped={false} />
-      </mesh>
-      <pointLight color="#ffd782" intensity={6} distance={6} decay={2} />
+      {/* Warm key light illuminating the upper pink foliage & clearcoat baubles */}
+      <pointLight color="#ffd7c2" intensity={8} distance={9} decay={2} />
     </group>
   );
 }
